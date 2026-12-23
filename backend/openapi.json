@@ -1,0 +1,251 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "League Insights AI",
+    "version": "1.0.0",
+    "description": "Match statistics, timeline analysis and an AI recap for one League of Legends player.\n\nCall `/get-stats` first: it loads the player's last year of matches. `/process-timelines` then analyses each one, and the other two endpoints read the result."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Report which dependencies are configured",
+        "responses": {
+          "200": { "description": "Riot key and database are usable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } },
+          "503": { "description": "At least one is not", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Health" } } } }
+        }
+      }
+    },
+    "/get-stats": {
+      "get": {
+        "summary": "Load new matches from Riot and summarise all stored ones",
+        "description": "The first call for a player fetches a year of matches and can take minutes. Later calls fetch only what is missing. When Riot cannot be reached, a player seen before is answered from storage with `sync.complete` set to false.",
+        "parameters": [
+          { "$ref": "#/components/parameters/GameName" },
+          { "$ref": "#/components/parameters/TagLine" },
+          { "$ref": "#/components/parameters/Region" }
+        ],
+        "responses": {
+          "200": { "description": "The player's statistics", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Stats" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/process-timelines": {
+      "get": {
+        "summary": "Analyse the timelines of stored matches",
+        "description": "Skips matches already analysed by the current version of the analysis.",
+        "parameters": [
+          { "$ref": "#/components/parameters/GameName" },
+          { "$ref": "#/components/parameters/TagLine" },
+          { "$ref": "#/components/parameters/Region" }
+        ],
+        "responses": {
+          "200": { "description": "How many timelines were analysed", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Processed" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/get-timeline-stats": {
+      "get": {
+        "summary": "Summarise the analysed timelines",
+        "parameters": [
+          { "$ref": "#/components/parameters/GameName" },
+          { "$ref": "#/components/parameters/TagLine" }
+        ],
+        "responses": {
+          "200": { "description": "Playstyle, outcomes and kill positions", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TimelineStats" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/generate-recap": {
+      "post": {
+        "summary": "Write a season recap with Claude on AWS Bedrock",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object",
+            "required": ["gameName", "tagLine"],
+            "properties": { "gameName": { "type": "string" }, "tagLine": { "type": "string" } }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "The recap", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Recap" } } } },
+          "400": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "502": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "GameName": { "name": "gameName", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The part of the Riot ID before the #" },
+      "TagLine": { "name": "tagLine", "in": "query", "required": true, "schema": { "type": "string" }, "description": "The part after the #" },
+      "Region": { "name": "region", "in": "query", "required": false, "schema": { "type": "string" }, "description": "Platform or cluster, such as euw1, kr or europe. Detected when left out." }
+    },
+    "responses": {
+      "Error": { "description": "The request failed. The message can be shown to a user.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "additionalProperties": false,
+        "properties": { "error": { "type": "string" } }
+      },
+      "Health": {
+        "type": "object",
+        "required": ["status", "checks"],
+        "additionalProperties": false,
+        "properties": {
+          "status": { "enum": ["healthy", "degraded"] },
+          "checks": {
+            "type": "object",
+            "required": ["riot_api_key", "riot_api_key_fingerprint", "database", "bedrock"],
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      },
+      "Counts": { "type": "object", "additionalProperties": { "type": "integer" } },
+      "Averages": { "type": "object", "additionalProperties": { "type": "number" } },
+      "Game": {
+        "type": "object",
+        "required": ["match_id", "champion", "role"],
+        "properties": {
+          "match_id": { "type": "string" },
+          "champion": { "type": "string" },
+          "role": { "enum": ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY", "UNKNOWN"] }
+        },
+        "additionalProperties": { "type": "number" }
+      },
+      "Stats": {
+        "type": "object",
+        "required": ["profile", "core_averages", "impact_stats", "role_distribution", "role_performance", "role_impact_stats", "most_played_champion", "game_mode_distribution", "extreme_games", "monthly_stats", "monthly_roles", "monthly_champions", "sync"],
+        "additionalProperties": false,
+        "properties": {
+          "profile": {
+            "type": "object",
+            "required": ["gameName", "tagLine", "puuid", "total_matches", "total_wins", "total_losses", "win_rate"],
+            "additionalProperties": false,
+            "properties": {
+              "gameName": { "type": "string" },
+              "tagLine": { "type": "string" },
+              "puuid": { "type": "string" },
+              "total_matches": { "type": "integer" },
+              "total_wins": { "type": "integer" },
+              "total_losses": { "type": "integer" },
+              "win_rate": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" }
+            }
+          },
+          "core_averages": { "$ref": "#/components/schemas/Averages" },
+          "impact_stats": { "$ref": "#/components/schemas/Averages" },
+          "role_distribution": { "$ref": "#/components/schemas/Counts" },
+          "role_performance": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Averages" } },
+          "role_impact_stats": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Averages" } },
+          "most_played_champion": { "type": "string" },
+          "game_mode_distribution": { "$ref": "#/components/schemas/Counts" },
+          "extreme_games": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Game" } },
+          "monthly_stats": { "type": "object", "propertyNames": { "pattern": "^\\d{4}-\\d{2}$" }, "additionalProperties": { "$ref": "#/components/schemas/Averages" } },
+          "monthly_roles": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Counts" } },
+          "monthly_champions": { "type": "object", "additionalProperties": { "$ref": "#/components/schemas/Counts" } },
+          "sync": {
+            "type": "object",
+            "required": ["complete", "new_matches", "failed_matches"],
+            "additionalProperties": false,
+            "properties": {
+              "complete": { "type": "boolean", "description": "False when some matches could not be loaded this time" },
+              "new_matches": { "type": "integer" },
+              "failed_matches": { "type": "integer" }
+            }
+          }
+        }
+      },
+      "Processed": {
+        "type": "object",
+        "required": ["processed", "skipped", "failed", "gameName", "tagLine", "puuid", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "processed": { "type": "integer" },
+          "skipped": { "type": "integer" },
+          "failed": { "type": "integer" },
+          "gameName": { "type": "string" },
+          "tagLine": { "type": "string" },
+          "puuid": { "type": "string" },
+          "message": { "type": "string" }
+        }
+      },
+      "TimelineStats": {
+        "type": "object",
+        "required": ["puuid", "total_matches", "average_insights", "playstyle_identity", "comeback_pattern", "heatmap", "most_extreme_games"],
+        "additionalProperties": false,
+        "properties": {
+          "puuid": { "type": "string" },
+          "total_matches": { "type": "integer" },
+          "average_insights": { "$ref": "#/components/schemas/Averages" },
+          "playstyle_identity": {
+            "type": "object",
+            "required": ["early_game", "consistency", "roaming", "risk_profile"],
+            "additionalProperties": false,
+            "properties": {
+              "early_game": { "enum": ["weak early", "neutral early", "strong early"] },
+              "consistency": { "enum": ["coinflip", "moderately consistent", "stable"] },
+              "roaming": { "enum": ["lane anchored", "moderate roamer", "heavy roamer"] },
+              "risk_profile": { "enum": ["high impact", "high risk"] }
+            }
+          },
+          "comeback_pattern": { "$ref": "#/components/schemas/Counts" },
+          "heatmap": {
+            "type": "object",
+            "required": ["kill_positions", "objectives"],
+            "additionalProperties": false,
+            "properties": {
+              "kill_positions": { "type": "array", "items": {
+                "type": "object", "required": ["x", "y"], "additionalProperties": false,
+                "properties": { "x": { "type": "integer" }, "y": { "type": "integer" } }
+              } },
+              "objectives": { "$ref": "#/components/schemas/Counts" }
+            }
+          },
+          "most_extreme_games": { "type": "object" }
+        }
+      },
+      "Recap": {
+        "type": "object",
+        "required": ["recap", "stats_summary"],
+        "additionalProperties": false,
+        "properties": {
+          "recap": {
+            "type": "object",
+            "required": ["personality_profile", "strengths", "weaknesses", "playstyle_summary", "actionable_tip", "fun_highlight"],
+            "additionalProperties": false,
+            "properties": {
+              "personality_profile": { "type": "string" },
+              "strengths": { "type": "array", "items": { "type": "string" } },
+              "weaknesses": { "type": "array", "items": { "type": "string" } },
+              "playstyle_summary": { "type": "string" },
+              "actionable_tip": { "type": "string" },
+              "fun_highlight": { "type": "string" }
+            }
+          },
+          "stats_summary": {
+            "type": "object",
+            "required": ["total_matches", "win_rate", "most_played_champion"],
+            "additionalProperties": false,
+            "properties": {
+              "total_matches": { "type": "integer" },
+              "win_rate": { "type": "string" },
+              "most_played_champion": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,16 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
+import { DemoNotice } from "@/components/demo-notice";
 import { Navigation } from "@/components/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { GetStatsResponse } from "@/lib/types";
+import { useSessionValue } from "@/lib/use-session-value";
 import { 
   Trophy, Target, TrendingUp, Sword, Eye, Zap 
 } from "lucide-react";
 import {
-  LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
+  LineChart, Line, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from "recharts";
 import {
@@ -18,10 +20,7 @@ import {
   fadeInDown,
   staggerContainer,
   staggerContainerFast,
-  staggerItem,
-  cardEntrance,
-  chartAnimation,
-  hoverScale
+  staggerItem
 } from "@/lib/animations";
 
 const COLORS = {
@@ -35,16 +34,11 @@ const COLORS = {
 
 export default function StatsPage() {
   const router = useRouter();
-  const [stats, setStats] = useState<GetStatsResponse | null>(null);
+  const stats = useSessionValue<GetStatsResponse>("statsData");
 
   useEffect(() => {
-    const data = sessionStorage.getItem("statsData");
-    if (!data) {
-      router.push("/");
-      return;
-    }
-    setStats(JSON.parse(data));
-  }, [router]);
+    if (stats === null) router.push("/");
+  }, [router, stats]);
 
   if (!stats) {
     return (
@@ -93,6 +87,15 @@ export default function StatsPage() {
             {stats.profile.total_matches} games • {stats.profile.total_wins}W {stats.profile.total_losses}L • {stats.profile.win_rate}% WR
           </motion.p>
         </motion.div>
+
+        <DemoNotice player={stats.profile} />
+
+        {stats.sync && !stats.sync.complete && (
+          <p role="status" className="text-center text-sm text-orange-300">
+            Riot did not return everything this time, so these are the games already saved. Search
+            again later to add the rest.
+          </p>
+        )}
 
         {/* Core Stats Grid */}
         <motion.div 
@@ -316,7 +319,7 @@ function StatCard({ icon, label, value, subtext, color }: {
       <Card className="bg-slate-900/50 border-slate-800 cursor-pointer h-full">
         <CardContent className="p-4 text-center space-y-2">
           <motion.div 
-            className={`mx-auto ${color}`}
+            className={`mx-auto w-fit ${color}`}
             whileHover={{ rotate: [0, -10, 10, -10, 0] }}
             transition={{ duration: 0.5 }}
           >

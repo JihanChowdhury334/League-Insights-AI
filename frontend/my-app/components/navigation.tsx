@@ -55,7 +55,7 @@ export function Navigation() {
               >
                 <Trophy className="h-6 w-6 text-yellow-500" />
               </motion.div>
-              <span className="text-xl font-bold bg-gradient-to-r from-yellow-400 to-orange-500 bg-clip-text text-transparent">
+              <span className="text-xl whitespace-nowrap font-bold bg-gradient-to-r from-yellow-400 to-orange-500 bg-clip-text text-transparent">
                 Rift Rewind
               </span>
             </Link>
@@ -81,7 +81,7 @@ export function Navigation() {
                   <Link
                     href={item.href}
                     className={cn(
-                      "flex items-center space-x-2 px-4 py-2 rounded-lg transition-all relative overflow-hidden",
+                      "flex items-center gap-2 px-3 sm:px-4 py-2 rounded-lg transition-all relative overflow-hidden",
                       isActive
                         ? "text-yellow-400"
                         : "text-slate-400 hover:text-slate-200"
@@ -114,7 +114,8 @@ export function Navigation() {
                       <Icon className="h-4 w-4" />
                     </motion.div>
                     
-                    <span className="font-medium relative z-10">{item.name}</span>
+                    {/* Phones have room for the icon only; the name stays for screen readers. */}
+                    <span className="sr-only sm:not-sr-only font-medium relative z-10">{item.name}</span>
                     
                     {/* Active indicator */}
                     {isActive && (

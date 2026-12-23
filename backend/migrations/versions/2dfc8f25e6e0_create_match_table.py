@@ -55,7 +55,8 @@ def upgrade():
     with op.batch_alter_table('match', schema=None) as batch_op:
         batch_op.create_index(batch_op.f('ix_match_timestamp'), ['timestamp'], unique=False)
 
-    op.drop_table('playing_with_neon')
+    # Neon's sample table. Only databases created on Neon have it.
+    op.execute('DROP TABLE IF EXISTS playing_with_neon')
     # ### end Alembic commands ###
 
 

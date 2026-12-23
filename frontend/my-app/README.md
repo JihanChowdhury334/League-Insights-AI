@@ -1,6 +1,6 @@
 # 🎮 Rift Rewind - Your Season, Your Story
 
-A modern, animated League of Legends season recap tool built with **Next.js 15**, **TypeScript**, **TailwindCSS**, **shadcn/ui**, and **Framer Motion**.
+A modern, animated League of Legends season recap tool built with **Next.js 16**, **TypeScript**, **TailwindCSS**, **shadcn/ui**, and **Framer Motion**.
 
 ## ✨ Features
 
