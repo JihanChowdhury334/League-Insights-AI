@@ -172,6 +172,30 @@ class Player(db.Model):
     riot_id = db.Column(db.String, primary_key=True)  # lower case, "name#tag"
     puuid = db.Column(db.String, nullable=False)
 
+
+_schema_updated = False
+
+
+def schema_updated():
+    """Whether migration a41c7e90b2d6 has been run on this database.
+
+    The app keeps working without it, with less: a match is kept for only one
+    of the searched players who shared it, players cannot be looked up while
+    Riot is down, and old timeline scores are not recalculated. The app never
+    runs the migration itself. It notices when it has been run, so no restart
+    is needed.
+    """
+    global _schema_updated
+    if not _schema_updated:
+        # The migration is one transaction, so its table stands for all of it.
+        _schema_updated = db.session.scalar(
+            db.select(db.func.to_regclass("player").isnot(None))
+        )
+        if not _schema_updated:
+            log.warning("The database needs an update: back it up, then run 'flask db upgrade'")
+    return _schema_updated
+
+
 # Root endpoint
 @app.route("/")
 def home():
@@ -271,6 +295,8 @@ def riot_id_from(source):
 
 
 def stored_puuid(game_name, tag_line):
+    if not schema_updated():
+        return None
     player = db.session.get(Player, f"{game_name}#{tag_line}".lower())
     return player.puuid if player else None
 
@@ -284,7 +310,10 @@ async def lookup_puuid(session, game_name, tag_line):
     account = await riot.fetch_account(session, game_name, tag_line)
     puuid = (account.data or {}).get("puuid") if account.ok else None
     if puuid:
-        upsert(Player, [{"riot_id": f"{game_name}#{tag_line}".lower(), "puuid": puuid}])
+        if schema_updated():
+            upsert(Player, [{"riot_id": f"{game_name}#{tag_line}".lower(), "puuid": puuid}])
+        # Hand the connection back; what follows can take minutes.
+        db.session.remove()
         return puuid, True
 
     # A 404 is an answer: nobody has this Riot ID any more.
@@ -311,30 +340,40 @@ async def known_puuid(game_name, tag_line):
 # --------------------------------------------------------------------------
 
 def upsert(model, rows, batch_size=50, attempts=3):
-    """Insert rows, replacing any that share a primary key.
+    """Insert rows, replacing any that share a primary key. Returns how many.
 
     Each batch commits on its own, so one failure keeps the work before it.
     Dropped connections are retried: the database closes idle ones while a
     long Riot fetch is running.
     """
+    # Before the update, a match belongs to the first player it was stored for.
+    # Leave it with them, and keep the rest of the batch.
+    skip_taken = model is Match and not schema_updated()
+    db.session.remove()
+    written = 0
     keys = [column.name for column in model.__table__.primary_key]
     for start in range(0, len(rows), batch_size):
         batch = rows[start:start + batch_size]
         statement = insert(model).values(batch)
-        statement = statement.on_conflict_do_update(
-            index_elements=keys,
-            set_={name: statement.excluded[name] for name in batch[0] if name not in keys},
-        )
+        if skip_taken:
+            statement = statement.on_conflict_do_nothing()
+        else:
+            statement = statement.on_conflict_do_update(
+                index_elements=keys,
+                set_={name: statement.excluded[name] for name in batch[0] if name not in keys},
+            )
         for attempt in range(1, attempts + 1):
             try:
-                db.session.execute(statement)
+                count = db.session.execute(statement).rowcount
                 db.session.commit()
+                written += count
                 break
             except OperationalError:
                 db.session.rollback()
                 if attempt == attempts:
                     raise
                 log.warning("Database write failed; attempt %d of %d", attempt, attempts)
+    return written
 
 
 async def in_batches(items, size, pause, work):
@@ -413,11 +452,11 @@ async def sync_matches(session, puuid, tag_line, region):
         return analytics.match_row(match_id, response.data or {}, puuid)
 
     rows = await in_batches(missing, 15, 1.3, fetch)
-    upsert(Match, rows)
+    written = upsert(Match, rows)
     return {
-        "complete": complete and len(rows) == len(missing),
-        "new_matches": len(rows),
-        "failed_matches": len(missing) - len(rows),
+        "complete": complete and written == len(missing),
+        "new_matches": written,
+        "failed_matches": len(missing) - written,
     }
 
 
@@ -464,11 +503,10 @@ async def process_timelines():
     ))
     if not match_ids:
         raise ApiError("No matches found in database. Run /get-stats first.", 404)
-    current = set(db.session.scalars(
-        db.select(MatchTimelineSummary.match_id).filter_by(
-            puuid=puuid, analysis_version=analytics.ANALYSIS_VERSION
-        )
-    ))
+    analysed = db.select(MatchTimelineSummary.match_id).filter_by(puuid=puuid)
+    if schema_updated():
+        analysed = analysed.filter_by(analysis_version=analytics.ANALYSIS_VERSION)
+    current = set(db.session.scalars(analysed))
     db.session.remove()
     todo = [match_id for match_id in match_ids if match_id not in current]
 
@@ -501,6 +539,8 @@ async def process_timelines():
                 return summary and {"match_id": match_id, **summary}
 
             rows = await in_batches(todo, 10, 1.5, analyse)
+        if not schema_updated():
+            rows = [{k: v for k, v in row.items() if k != "analysis_version"} for row in rows]
         upsert(MatchTimelineSummary, rows)
 
     return jsonify({
@@ -520,7 +560,10 @@ def timeline_rows(puuid):
     Older rows were scored differently, so averaging the two together would
     mean nothing.
     """
-    rows = MatchTimelineSummary.query.filter_by(puuid=puuid).all()
+    query = MatchTimelineSummary.query.filter_by(puuid=puuid)
+    if not schema_updated():
+        return query.options(db.defer(MatchTimelineSummary.analysis_version)).all()
+    rows = query.all()
     current = [r for r in rows if r.analysis_version == analytics.ANALYSIS_VERSION]
     return current or rows
 
