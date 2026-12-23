@@ -96,12 +96,12 @@ def test_valid_key_shape_is_accepted():
 
 
 def test_masked_key_never_exposes_the_secret():
-    key = "RGAPI-613794ec-838b-460e-9e58-ad94e54fc036"
+    key = "RGAPI-11111111-2222-3333-4444-555555555555"
     masked = riot.masked_api_key(key)
     assert masked.startswith("RGAPI-")
     assert key not in masked
-    assert "838b" not in masked
-    assert masked.endswith("c036")   # enough to tell two keys apart
+    assert "2222" not in masked
+    assert masked.endswith("5555")   # enough to tell two keys apart
 
 
 def test_masked_key_handles_unset():
