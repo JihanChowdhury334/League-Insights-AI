@@ -70,6 +70,13 @@ export interface GetStatsResponse {
   monthly_stats: Record<string, MonthlyStats>;
   monthly_roles: Record<string, Record<string, number>>;
   monthly_champions: Record<string, Record<string, number>>;
+
+  /** Missing for the sample player, who has nothing to load. */
+  sync?: {
+    complete: boolean;
+    new_matches: number;
+    failed_matches: number;
+  };
 }
 
 export interface ExtremeGame {
@@ -187,6 +194,7 @@ export interface GenerateRecapResponse {
 export interface ProcessTimelinesResponse {
   processed: number;
   skipped: number;
+  failed: number;
   gameName: string;
   tagLine: string;
   puuid: string;

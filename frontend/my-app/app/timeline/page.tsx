@@ -3,13 +3,15 @@
 import { useEffect, useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
+import { DemoNotice } from "@/components/demo-notice";
 import { Navigation } from "@/components/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { GetTimelineStatsResponse } from "@/lib/types";
+import { useSessionValue } from "@/lib/use-session-value";
 import { 
-  Target, TrendingUp, TrendingDown, Clock, 
+  Target, TrendingUp, Clock, 
   Zap, Shield, Award, MapPin
 } from "lucide-react";
 import {
@@ -20,12 +22,7 @@ import {
   fadeInUp,
   fadeInDown,
   staggerContainer,
-  staggerContainerFast,
-  staggerItem,
-  cardEntrance,
-  chartAnimation,
-  hoverScale,
-  buttonHover
+  staggerItem
 } from "@/lib/animations";
 
 const COLORS = {
@@ -39,19 +36,12 @@ const COLORS = {
 
 export default function TimelinePage() {
   const router = useRouter();
-  const [timeline, setTimeline] = useState<GetTimelineStatsResponse | null>(null);
-  const [playerInfo, setPlayerInfo] = useState<{ gameName: string; tagLine: string } | null>(null);
+  const timeline = useSessionValue<GetTimelineStatsResponse>("timelineData");
+  const playerInfo = useSessionValue<{ gameName: string; tagLine: string }>("playerInfo");
 
   useEffect(() => {
-    const data = sessionStorage.getItem("timelineData");
-    const info = sessionStorage.getItem("playerInfo");
-    if (!data) {
-      router.push("/");
-      return;
-    }
-    setTimeline(JSON.parse(data));
-    if (info) setPlayerInfo(JSON.parse(info));
-  }, [router]);
+    if (timeline === null) router.push("/");
+  }, [router, timeline]);
 
   if (!timeline) {
     return (
@@ -64,9 +54,11 @@ export default function TimelinePage() {
     );
   }
 
-  // Map playstyle scores to 0-100 scale
+  // Map playstyle scores to a 0-100 scale. An even early game sits at 50, and
+  // 500 gold ahead or behind reaches the edge.
+  const earlyGame = 50 + timeline.average_insights.early_dominance / 10;
   const identityData = [
-    { subject: "Early Game", value: timeline.average_insights.early_dominance > 0 ? Math.min(timeline.average_insights.early_dominance / 5, 100) : 50, fullMark: 100 },
+    { subject: "Early Game", value: Math.max(0, Math.min(earlyGame, 100)), fullMark: 100 },
     { subject: "Roaming", value: Math.min(timeline.average_insights.roam_score * 10, 100), fullMark: 100 },
     { subject: "Consistency", value: timeline.average_insights.consistency_score, fullMark: 100 },
     { subject: "Risk", value: Math.min(Math.abs(timeline.average_insights.biggest_spike) / 10, 100), fullMark: 100 },
@@ -113,6 +105,8 @@ export default function TimelinePage() {
             {timeline.total_matches} matches analyzed
           </motion.p>
         </motion.div>
+
+        <DemoNotice player={playerInfo} />
 
         {/* Identity & Style */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

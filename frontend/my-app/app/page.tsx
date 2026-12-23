@@ -10,14 +10,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { toast } from "sonner";
 import { Search, Loader2, Trophy, TrendingUp, Clock, Sparkles } from "lucide-react";
 import { fetchAllData } from "@/lib/api";
+import { DEMO_PLAYER } from "@/lib/demo";
 import { 
   fadeInUp, 
   fadeInDown, 
   staggerContainer, 
   staggerItem, 
-  scaleFadeIn,
-  buttonHover,
-  hoverScale
+  buttonHover
 } from "@/lib/animations";
 
 export default function Home() {
@@ -26,7 +25,7 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(false);
   const [progress, setProgress] = useState("");
 
-  const handleSearch = async () => {
+  const handleSearch = () => {
     // Parse Riot ID (e.g., "EMP#2005")
     const parts = riotId.trim().split("#");
     if (parts.length !== 2) {
@@ -40,15 +39,20 @@ export default function Home() {
       return;
     }
 
+    return loadPlayer(gameName, tagLine);
+  };
+
+  const loadPlayer = async (gameName: string, tagLine: string) => {
     setIsLoading(true);
     setProgress("Starting...");
 
     try {
       // Call API pipeline in order: 1→2→3
+      // No region argument: the backend detects the player's routing cluster.
       const result = await fetchAllData(
         gameName,
         tagLine,
-        "americas",
+        undefined,
         (step) => {
           setProgress(step);
           toast.info(step);
@@ -125,6 +129,7 @@ export default function Home() {
                     <Input
                       type="text"
                       placeholder="Enter Riot ID (e.g., EMP#2005)"
+                      aria-label="Riot ID"
                       value={riotId}
                       onChange={(e) => setRiotId(e.target.value)}
                       onKeyDown={(e) => e.key === "Enter" && !isLoading && handleSearch()}
@@ -152,6 +157,18 @@ export default function Home() {
                       </Button>
                     </motion.div>
                   </div>
+
+                  <p className="text-sm text-slate-400">
+                    No Riot account?{" "}
+                    <button
+                      type="button"
+                      onClick={() => loadPlayer(DEMO_PLAYER.gameName, DEMO_PLAYER.tagLine)}
+                      disabled={isLoading}
+                      className="font-medium text-yellow-400 underline underline-offset-4 hover:text-yellow-300 disabled:opacity-50"
+                    >
+                      Try the sample player
+                    </button>
+                  </p>
 
                   {/* Progress Text */}
                   {progress && (
