@@ -277,15 +277,22 @@ async def test_fatal_status_is_not_retried():
 
 
 @pytest.mark.asyncio
-async def test_server_error_is_retried_then_surfaced():
+async def test_server_error_is_retried_then_surfaced(monkeypatch):
     """The pre-refactor code had its backoff after a `return`, so 5xx failed
     permanently on the first attempt. Guard against that regressing."""
+    waits = []
+
+    async def record(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(riot.asyncio, "sleep", record)
     session = FakeSession({"/lol/match/v5": (503, None)})
     response = await riot.riot_get(
-        session, "https://americas.api.riotgames.com/lol/match/v5/x", max_retries=2
+        session, "https://americas.api.riotgames.com/lol/match/v5/x", max_retries=3
     )
     assert response.status == 503
-    assert len(session.calls) == 3, "should be 1 initial attempt + 2 retries"
+    assert len(session.calls) == 4, "should be 1 initial attempt + 3 retries"
+    assert waits == [1, 2, 4], "each wait should be twice the last"
 
 
 # --------------------------------------------------------------------------

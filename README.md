@@ -155,8 +155,11 @@ npm run build && npm run test:e2e
   add the variables from `.env.example`, and start it with
   `gunicorn app:app --timeout 600`. A first search can take minutes, and
   gunicorn stops a request after 30 seconds by default.
-- **Database:** back it up, then run `flask db upgrade` before starting a new
-  version.
+- **Database:** back it up, then run `flask db upgrade`. The app never changes
+  the schema itself. It also works without the December 2026 update, with less:
+  a match is kept for only one of the searched players who shared it, stored
+  players cannot be shown while Riot is down, and old timeline scores stay as
+  they were.
 
 ## API
 

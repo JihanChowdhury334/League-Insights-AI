@@ -79,6 +79,27 @@ def migrated_app():
     return module
 
 
+def migrate_to(module, revision):
+    """Move the test database to a revision, forwards or back."""
+    from flask_migrate import downgrade, upgrade
+
+    folder = str(Path(module.__file__).parent / "migrations")
+    with module.app.app_context():
+        module.db.session.remove()
+        (upgrade if revision == "head" else downgrade)(directory=folder, revision=revision)
+    if revision != "head":
+        module._schema_updated = False
+
+
+@pytest.fixture
+def old_backend(backend):
+    """``backend`` on a database that has not had the December 2026 update."""
+    module, _, _ = backend
+    migrate_to(module, "853f56d15357")
+    yield backend
+    migrate_to(module, "head")
+
+
 @pytest.fixture
 def backend(migrated_app, sample_games, monkeypatch):
     """``(app module, test client, fake Riot)`` with an empty database."""
